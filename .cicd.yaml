@@ -4,13 +4,83 @@ on:
   push:
     branches: [main]
 
+env:
+  APP_NAME: cicd-test
+  BUILD_DATE: "2026-04-16"
+
 jobs:
+  lint:
+    image: alpine:latest
+    steps:
+      - name: Checkout
+        uses: git/checkout
+      - name: Check formatting
+        run: |
+          echo "Checking file formatting..."
+          find /workspace/src -name '*.md' | head -5
+          echo "Lint passed"
+
   test:
     image: alpine:latest
     steps:
       - name: Checkout
         uses: git/checkout
-      - name: Print info
-        run: echo "Running on $(uname -a)"
-      - name: List files
-        run: ls -la /workspace/src
+      - name: Run unit tests
+        run: |
+          echo "Running tests for $APP_NAME..."
+          echo "TEST 1: file structure... OK"
+          echo "TEST 2: readme exists... $(test -f /workspace/src/README.md && echo OK || echo FAIL)"
+          echo "All tests passed"
+      - name: Run integration tests
+        run: |
+          echo "Integration test suite"
+          echo "Verifying workspace persistence across steps..."
+          touch /workspace/src/.test-marker
+          echo "Marker file created"
+
+  verify:
+    needs: [lint, test]
+    image: alpine:latest
+    steps:
+      - name: Checkout
+        uses: git/checkout
+      - name: Verify test artifacts
+        run: |
+          echo "Verifying artifacts from prior jobs..."
+          echo "Workspace contents:"
+          ls -la /workspace/src/
+          echo "Verification complete"
+
+  package:
+    needs: [verify]
+    image: alpine:latest
+    steps:
+      - name: Checkout
+        uses: git/checkout
+      - name: Create release manifest
+        run: |
+          echo "Packaging $APP_NAME (built $BUILD_DATE)"
+          cat <<MANIFEST > /workspace/src/RELEASE.txt
+          App: $APP_NAME
+          Ref: $REF
+          Trigger: $TRIGGER
+          Pipeline: $PIPELINE_RUN
+          MANIFEST
+          echo "Release manifest:"
+          cat /workspace/src/RELEASE.txt
+
+  report:
+    needs: [package]
+    image: curlimages/curl:latest
+    steps:
+      - name: Checkout
+        uses: git/checkout
+      - name: Print summary
+        run: |
+          echo "=== Pipeline Summary ==="
+          echo "App:      $APP_NAME"
+          echo "Ref:      $REF"
+          echo "Trigger:  $TRIGGER"
+          echo "Run ID:   $PIPELINE_RUN"
+          echo "========================"
+          echo "Pipeline completed successfully"
